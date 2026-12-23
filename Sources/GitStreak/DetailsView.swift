@@ -36,8 +36,12 @@ struct DetailsView: View {
             }
             Spacer()
             if let login = store.login {
-                Button("@\(login)") { store.openProfile() }
-                    .buttonStyle(.link)
+                if RenderMode.isSnapshot {
+                    Text("@\(login)").foregroundStyle(Color.accentColor)
+                } else {
+                    Button("@\(login)") { store.openProfile() }
+                        .buttonStyle(.link)
+                }
             }
         }
     }
@@ -56,9 +60,13 @@ struct DetailsView: View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("GitHub kullanıcı adı")
             HStack(spacing: 8) {
-                TextField(placeholder, text: $store.usernameDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { Task { await store.applyUsername() } }
+                if RenderMode.isSnapshot {
+                    snapshotField
+                } else {
+                    TextField(placeholder, text: $store.usernameDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { Task { await store.applyUsername() } }
+                }
                 Button("Uygula") { Task { await store.applyUsername() } }
                     .disabled(!store.usernameDraftChanged || store.isLoading)
                     .keyboardShortcut(.defaultAction)
@@ -74,6 +82,17 @@ struct DetailsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// ImageRenderer AppKit kontrollerini çizemediği için önizlemede metin alanının benzeri.
+    private var snapshotField: some View {
+        Text(store.usernameDraft.isEmpty ? placeholder : store.usernameDraft)
+            .foregroundStyle(store.usernameDraft.isEmpty ? .tertiary : .primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.15)))
     }
 
     private var placeholder: String {

@@ -182,9 +182,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
 /// `GitStreak --snapshot out.png [--light] [--details]`:
 /// widget'ı (veya ayrıntı penceresini) gerçek veriyle PNG'ye çizer (önizleme/test için).
+enum RenderMode {
+    /// `--snapshot` ile PNG üretilirken true.
+    nonisolated(unsafe) static var isSnapshot = false
+}
+
 @MainActor
 enum Snapshot {
     static func run(path: String, dark: Bool, details: Bool) {
+        RenderMode.isSnapshot = true
         Task { @MainActor in
             let store = Store()
             await store.refresh()
