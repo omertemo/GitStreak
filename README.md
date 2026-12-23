@@ -2,6 +2,10 @@
 
 GitHub katkı serisini (streak) masaüstünde gösteren SwiftUI paneli.
 
+<p align="center">
+  <img src="docs/widget.png" alt="GitStreak masaüstü widget'ı" width="370">
+</p>
+
 - macOS orta boy widget boyutunda (344×163 pt): seri sayacı, bugünün durumu, son 20 haftanın katkı ızgarası
 - Bir günün üzerine gelince o günün katkı sayısı durum etiketinde görünür
 - **Widget'a tıklayınca** ayrıntı penceresi açılır: izlenecek GitHub kullanıcı adı (boş = gh oturumu),
@@ -9,6 +13,14 @@ GitHub katkı serisini (streak) masaüstünde gösteren SwiftUI paneli.
 - Seçilen saatte bugün katkı yoksa "seri tehlikede" bildirimi (varsayılan 20:00)
 - Sağ tık menüsü: Ayrıntılar, Yenile, profili aç, her zaman üstte, hatırlatma saati, girişte başlat, çık
 - Sürükleyerek taşınır ve konumu hatırlanır; veri 15 dakikada bir yenilenir, son durum önbelleğe yazılır.
+
+### Ayrıntı penceresi
+
+Widget'a tıklayınca açılır: izlenecek kullanıcıyı değiştirme, tüm istatistikler ve ayarlar.
+
+<p align="center">
+  <img src="docs/details.png" alt="GitStreak ayrıntı penceresi" width="400">
+</p>
 
 ## Kurulum
 
@@ -27,7 +39,6 @@ Token sırası: `GITHUB_TOKEN` → `~/.config/gitstreak/token` → `gh auth toke
 `gh auth login` yapılmışsa ek bir ayar gerekmez.
 
 Önizleme (gerçek veriyle PNG): `.build/debug/GitStreak --snapshot out.png [--light] [--details]`
-(ImageRenderer AppKit kontrollerini (TextField vb.) çizemez; önizlemede sarı kutu olarak görünür.)
 
 ## Derleme notları (Xcode'suz, yalnız Command Line Tools)
 
