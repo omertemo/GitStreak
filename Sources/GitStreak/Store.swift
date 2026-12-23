@@ -7,20 +7,26 @@ final class Store: ObservableObject {
     @Published private(set) var days: [String: ContributionDay] = [:]
     @Published private(set) var stats = StreakStats()
     @Published private(set) var isLoading = false
-    @Published private(set) var errorMessage: String?
+    @Published private(set) var lastError: Error?
     @Published private(set) var lastUpdated: Date?
-    /// Izgarada fareyle üzerine gelinen gün.
+    /// Day under the mouse in the grid.
     @Published var hoveredDay: Date?
 
-    /// İzlenen kullanıcı; boş ise gh oturumundaki hesap (viewer).
+    /// Tracked user; empty means the account signed in with gh (viewer).
     @Published private(set) var username: String
-    /// Ayrıntı penceresindeki metin alanı.
+    /// Text field in the details window.
     @Published var usernameDraft = ""
-    @Published private(set) var usernameError: String?
-    /// gh oturumundaki hesabın adı (yer tutucu metin için).
+    @Published private(set) var usernameErrorValue: Error?
+    /// Login of the gh account (for the placeholder text).
     @Published private(set) var viewerLogin: String?
 
-    /// 0 = kapalı, aksi hâlde bildirim saati (yerel saat).
+    @Published var language: AppLanguage {
+        didSet {
+            defaults.set(language.rawValue, forKey: Keys.language)
+            Day.configure(locale: language.locale)
+        }
+    }
+    /// 0 = off, otherwise the reminder hour (local time).
     @Published var reminderHour: Int {
         didSet { defaults.set(reminderHour, forKey: Keys.reminderHour) }
     }
@@ -31,19 +37,16 @@ final class Store: ObservableObject {
         didSet { LoginItem.set(launchAtLogin) }
     }
 
+    /// Strings in the selected language.
+    var s: Strings { language.strings }
     var hasData: Bool { !days.isEmpty }
-
+    var errorMessage: String? { lastError.map(s.describe) }
+    var usernameError: String? { usernameErrorValue.map(s.describe) }
     var usernameDraftChanged: Bool { Self.normalize(usernameDraft) != username }
-
-    var lastUpdatedText: String? {
-        guard let d = lastUpdated else { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "tr_TR")
-        f.dateFormat = Day.calendar.isDateInToday(d) ? "HH:mm" : "d MMM HH:mm"
-        return f.string(from: d)
-    }
+    var lastUpdatedText: String? { lastUpdated.map(Day.updatedLabel) }
 
     private enum Keys {
+        static let language = "language"
         static let reminderHour = "reminderHour"
         static let alwaysOnTop = "alwaysOnTop"
         static let lastReminderDay = "lastReminderDay"
@@ -60,12 +63,15 @@ final class Store: ObservableObject {
     private static let refreshInterval: TimeInterval = 15 * 60
 
     init() {
-        defaults.register(defaults: [Keys.reminderHour: 20, Keys.alwaysOnTop: false])
+        defaults.register(defaults: [Keys.reminderHour: 20, Keys.alwaysOnTop: false,
+                                     Keys.language: AppLanguage.en.rawValue])
+        language = AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .en
         reminderHour = defaults.integer(forKey: Keys.reminderHour)
         alwaysOnTop = defaults.bool(forKey: Keys.alwaysOnTop)
         username = defaults.string(forKey: Keys.username) ?? ""
         viewerLogin = defaults.string(forKey: Keys.viewerLogin)
         launchAtLogin = LoginItem.isEnabled
+        Day.configure(locale: language.locale)
         loadCache()
         recompute()
     }
@@ -78,7 +84,7 @@ final class Store: ObservableObject {
     }
 
     private func tick() {
-        recompute() // gün dönümünde seriyi güncel tut
+        recompute() // keep the streak right across midnight
         if Date().timeIntervalSince(lastRefreshAttempt) >= Self.refreshInterval {
             Task { await refresh() }
         }
@@ -105,13 +111,13 @@ final class Store: ObservableObject {
             }
             days.merge(result.days) { _, new in new }
             fetchedYears.formUnion(result.years)
-            errorMessage = nil
+            lastError = nil
             lastUpdated = Date()
             recompute()
             saveCache()
             return true
         } catch {
-            errorMessage = error.localizedDescription
+            lastError = error
             return false
         }
     }
@@ -121,7 +127,7 @@ final class Store: ObservableObject {
         if new != stats { stats = new }
     }
 
-    /// Son `weeks` haftalık ızgaradaki (bu hafta dahil) toplam katkı.
+    /// Total contributions in the last `weeks` weeks of the grid (including this week).
     func total(lastWeeks weeks: Int) -> Int {
         var d = Day.add(-(weeks - 1) * 7, to: Day.startOfWeek(Day.today))
         var sum = 0
@@ -137,7 +143,7 @@ final class Store: ObservableObject {
         NSWorkspace.shared.open(URL(string: path)!)
     }
 
-    // MARK: - Kullanıcı adı
+    // MARK: - Username
 
     private static func normalize(_ s: String) -> String {
         var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -146,31 +152,31 @@ final class Store: ObservableObject {
         return t.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
-    /// Ayrıntı penceresi açılırken metin alanını mevcut değere eşitle.
+    /// Reset the text field to the current value when the details window opens.
     func prepareDetails() {
         usernameDraft = username
-        usernameError = nil
+        usernameErrorValue = nil
     }
 
-    /// Yeni kullanıcıyı dener; bulunamaz ya da istek başarısız olursa eski kullanıcıda kalır.
+    /// Tries the new user; if it isn't found or the request fails, keeps the previous one.
     func applyUsername() async {
         let new = Self.normalize(usernameDraft)
         usernameDraft = new
         guard new != username else { return }
         let old = username
         username = new
-        usernameError = nil
+        usernameErrorValue = nil
         if await refresh() {
             defaults.set(new, forKey: Keys.username)
             defaults.removeObject(forKey: Keys.lastReminderDay)
         } else {
-            usernameError = errorMessage
+            usernameErrorValue = lastError
             username = old
-            errorMessage = nil
+            lastError = nil
         }
     }
 
-    // MARK: - Hatırlatma
+    // MARK: - Reminder
 
     private func checkReminder() async {
         guard reminderHour > 0, !reminderInFlight else { return }
@@ -182,7 +188,7 @@ final class Store: ObservableObject {
         reminderInFlight = true
         defer { reminderInFlight = false }
 
-        // Bildirimden önce taze veri al; veri eskiyse yanlış uyarı verme.
+        // Get fresh data first; don't warn based on stale data.
         if now.timeIntervalSince(lastRefreshAttempt) > 5 * 60 { await refresh() }
         guard let updated = lastUpdated, now.timeIntervalSince(updated) < 30 * 60 else { return }
 
@@ -191,17 +197,13 @@ final class Store: ObservableObject {
 
         let who = username.isEmpty ? "" : "@\(login ?? username): "
         if stats.current > 0 {
-            Notifier.send(
-                title: "🔥 \(who)\(stats.current) günlük seri tehlikede",
-                body: "Bugün henüz GitHub'a katkı yok. Gün bitmeden bir commit at!")
+            Notifier.send(title: s.notifAtRiskTitle(who, stats.current), body: s.notifAtRiskBody)
         } else {
-            Notifier.send(
-                title: "\(who)Bugün henüz katkı yok",
-                body: "Yeni bir seri başlatmak için bugün bir katkı yap.")
+            Notifier.send(title: s.notifNoneTitle(who), body: s.notifNoneBody)
         }
     }
 
-    // MARK: - Önbellek
+    // MARK: - Cache
 
     private struct CacheFile: Codable {
         let login: String?

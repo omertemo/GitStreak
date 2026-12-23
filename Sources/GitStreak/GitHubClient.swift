@@ -1,38 +1,27 @@
 import Foundation
 
-enum GitHubError: LocalizedError {
+/// Shown to the user via `Strings.describe(_:)` in the selected language.
+enum GitHubError: Error {
     case noToken
     case http(Int)
     case graphQL(String)
     case decoding
     case invalidUsername
     case userNotFound(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .noToken: return "GitHub oturumu bulunamadı. Terminalde `gh auth login` çalıştır."
-        case .http(401): return "GitHub token'ı geçersiz. `gh auth login` ile yeniden giriş yap."
-        case .http(let code): return "GitHub isteği başarısız (HTTP \(code))."
-        case .graphQL(let msg): return "GitHub hatası: \(msg)"
-        case .decoding: return "GitHub yanıtı okunamadı."
-        case .invalidUsername: return "Geçersiz kullanıcı adı. Yalnızca harf, rakam ve tire kullanılabilir."
-        case .userNotFound(let u): return "GitHub'da \"\(u)\" adında bir kullanıcı bulunamadı."
-        }
-    }
 }
 
 struct FetchResult {
     let login: String
     let years: Set<Int>
     let days: [String: ContributionDay]
-    /// Hesap değiştiyse önbellek tamamen yenilenmeli.
+    /// The account changed, so the cache must be replaced entirely.
     let replaceAll: Bool
 }
 
 actor GitHubClient {
     private var token: String?
 
-    /// Token sırası: GITHUB_TOKEN ortam değişkeni → ~/.config/gitstreak/token → `gh auth token`.
+    /// Token lookup order: GITHUB_TOKEN env var → ~/.config/gitstreak/token → `gh auth token`.
     private func resolveToken() throws -> String {
         if let token { return token }
         if let env = ProcessInfo.processInfo.environment["GITHUB_TOKEN"], !env.isEmpty {
@@ -94,9 +83,9 @@ actor GitHubClient {
         return d
     }
 
-    /// Katkı takvimini çeker. Önbellekte olan eski yıllar tekrar istenmez;
-    /// içinde bulunulan yıl ve bir önceki yıl her seferinde yenilenir.
-    /// `user` nil ise token sahibinin (viewer) takvimi çekilir.
+    /// Fetches the contribution calendar. Older years already in the cache are skipped;
+    /// the current and previous year are always refreshed.
+    /// A nil `user` fetches the token owner's (viewer's) calendar.
     func fetch(user: String?, cachedLogin: String?, cachedYears: Set<Int>) async throws -> FetchResult {
         let rootKey: String
         let root: String
@@ -124,7 +113,7 @@ actor GitHubClient {
         else { throw GitHubError.decoding }
 
         let now = Date()
-        let currentYear = Day.calendar.component(.year, from: now)
+        let currentYear = Calendar.current.component(.year, from: now)
         let replaceAll = login != cachedLogin
         var needed = Set(years).union([currentYear])
         if !replaceAll {

@@ -27,7 +27,7 @@ struct WidgetView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var panel: PanelController
 
-    /// macOS orta boy widget'ı (ör. Takvim) ile aynı boyut.
+    /// Same size as a medium macOS widget (e.g. Calendar).
     static let size = CGSize(width: 344, height: 163)
     static let cornerRadius: CGFloat = 24
 
@@ -39,7 +39,7 @@ struct WidgetView: View {
     private static let headerHeight: CGFloat = 28
     private static let headerGap: CGFloat = 10
 
-    /// Genişliğe sığan kadar hafta gösterilir.
+    /// As many weeks as fit the width.
     static let weeksShown: Int = {
         let available = size.width - minPadding * 2 - labelWidth - labelGap
         return Int((available + cellGap) / (cellSize + cellGap))
@@ -50,7 +50,7 @@ struct WidgetView: View {
         return n * cellSize + (n - 1) * cellGap
     }()
     private static let gridHeight: CGFloat = 7 * cellSize + 6 * cellGap
-    /// Artan boşluk kenarlara eşit dağıtılır, ızgara tam ortalanır.
+    /// Leftover space is split evenly so the grid sits exactly centered.
     private static let hPadding = (size.width - labelWidth - labelGap - gridWidth) / 2
     private static let vPadding = (size.height - headerHeight - headerGap - gridHeight) / 2
 
@@ -77,7 +77,7 @@ struct WidgetView: View {
         .animation(.snappy, value: store.stats)
     }
 
-    // MARK: Başlık
+    // MARK: Header
 
     private var header: some View {
         let s = store.stats
@@ -91,11 +91,14 @@ struct WidgetView: View {
                     .font(.system(size: 24, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                Text("günlük seri")
+                    .fixedSize()
+                Text(store.s.dayStreak)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             statusPill
             refreshButton
         }
@@ -103,25 +106,30 @@ struct WidgetView: View {
 
     private var statusPill: some View {
         let s = store.stats
+        let t = store.s
         let (icon, text, color): (String?, String, Color) = {
             if let h = store.hoveredDay {
-                return (nil, "\(Day.label(h)) · \(store.days[Day.key(h)]?.count ?? 0) katkı", .primary)
+                let n = store.days[Day.key(h)]?.count ?? 0
+                return (nil, "\(Day.shortLabel(h)) · \(t.contributions(n))", .primary)
             } else if !store.hasData {
-                if store.errorMessage != nil, !store.isLoading {
-                    return ("exclamationmark.icloud.fill", "Bağlantı hatası", Theme.warning)
+                if store.lastError != nil, !store.isLoading {
+                    return ("exclamationmark.icloud.fill", t.connectionError, Theme.warning)
                 }
-                return (nil, "Yükleniyor…", .secondary)
+                return (nil, t.loading, .secondary)
             } else if s.todayCount > 0 {
-                return ("checkmark.circle.fill", "Bugün \(s.todayCount) katkı", Theme.accent)
+                return ("checkmark.circle.fill", t.todayCount(s.todayCount), Theme.accent)
             } else if s.todayPending {
-                return ("exclamationmark.triangle.fill", "Seriyi koru!", Theme.warning)
+                return ("exclamationmark.triangle.fill", t.keepStreak, Theme.warning)
             } else {
-                return ("moon.zzz.fill", "Bugün henüz yok", .secondary)
+                return ("moon.zzz.fill", t.noneToday, .secondary)
             }
         }()
         return HStack(spacing: 4) {
             if let icon { Image(systemName: icon) }
-            Text(text).monospacedDigit()
+            Text(text)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(color)
@@ -145,10 +153,10 @@ struct WidgetView: View {
         }
         .buttonStyle(.plain)
         .disabled(store.isLoading)
-        .help(store.lastUpdatedText.map { "Yenile · son güncelleme \($0)" } ?? "Yenile")
+        .help(store.lastUpdatedText.map(store.s.refreshHelp) ?? store.s.refresh)
     }
 
-    // MARK: Izgara
+    // MARK: Grid
 
     private var gridStart: Date {
         Day.add(-(weeks - 1) * 7, to: Day.startOfWeek(Day.today))
@@ -161,13 +169,16 @@ struct WidgetView: View {
 
     private var grid: some View {
         let todayKey = Day.key(Day.today)
-        let labels = ["Pzt", "", "Çar", "", "Cum", "", "Paz"]
+        // Rows run Monday…Sunday; label Mon, Wed, Fri, Sun (Calendar weekdays 2, 4, 6, 1).
+        let labeled: [Int: Int] = [0: 2, 2: 4, 4: 6, 6: 1]
         return HStack(alignment: .top, spacing: Self.labelGap) {
             VStack(alignment: .trailing, spacing: gap) {
                 ForEach(0..<7, id: \.self) { r in
-                    Text(labels[r])
+                    Text(labeled[r].map(Day.shortWeekdayName) ?? "")
                         .font(.system(size: 8.5, weight: .medium))
                         .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .frame(width: Self.labelWidth, height: cell, alignment: .trailing)
                 }
             }
@@ -207,31 +218,34 @@ struct WidgetView: View {
         }
     }
 
-    // MARK: Sağ tık menüsü
+    // MARK: Context menu
 
     @ViewBuilder
     private var menu: some View {
-        Button("Ayrıntılar…") { panel.showDetails() }
-        Button("Yenile") { Task { await store.refresh() } }
-        Button("GitHub profilini aç") { store.openProfile() }
+        let t = store.s
+        Button(t.details) { panel.showDetails() }
+        Button(t.refresh) { Task { await store.refresh() } }
+        Button(t.openProfile) { store.openProfile() }
         Divider()
-        Toggle("Her zaman üstte", isOn: $store.alwaysOnTop)
-        Picker("Seri hatırlatması", selection: $store.reminderHour) {
-            ReminderOptions()
+        Toggle(t.alwaysOnTop, isOn: $store.alwaysOnTop)
+        Picker(t.streakReminder, selection: $store.reminderHour) {
+            ReminderOptions(offLabel: t.off)
         }
         .pickerStyle(.menu)
         if AppBundle.isBundled {
-            Toggle("Girişte başlat", isOn: $store.launchAtLogin)
+            Toggle(t.launchAtLogin, isOn: $store.launchAtLogin)
         }
         Divider()
-        Button("GitStreak'ten çık") { NSApp.terminate(nil) }
+        Button(t.quit) { NSApp.terminate(nil) }
     }
 }
 
-/// Hatırlatma saati seçenekleri (menü ve ayrıntı penceresinde ortak).
+/// Reminder hour options (shared by the context menu and the details window).
 struct ReminderOptions: View {
+    let offLabel: String
+
     var body: some View {
-        Text("Kapalı").tag(0)
+        Text(offLabel).tag(0)
         ForEach(17...23, id: \.self) { h in
             Text(String(format: "%02d:00", h)).tag(h)
         }

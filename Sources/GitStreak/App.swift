@@ -3,14 +3,14 @@ import Combine
 import SwiftUI
 import UserNotifications
 
-/// Kenarlıksız, uygulamayı öne getirmeyen masaüstü paneli.
+/// Borderless desktop panel that doesn't activate the app.
 final class DesktopPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
-/// Widget'ın sürüklenmesi ve tıklanması. SwiftUI tıklama ile sürüklemeyi ayırt eder:
-/// 3 pt'den az hareket = tıklama (ayrıntılar), fazlası = paneli taşıma.
+/// Dragging and clicking the widget. SwiftUI tells them apart:
+/// moving less than 3 pt is a click (details), more moves the panel.
 @MainActor
 final class PanelController: ObservableObject {
     static let frameName = "GitStreakPanel"
@@ -48,13 +48,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var detailsWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
 
-    /// Masaüstü ikonlarının hemen üstü, normal pencerelerin altı.
+    /// Just above desktop icons, below normal windows.
     private static let desktopLevel = NSWindow.Level(
         rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        NSApp.mainMenu = Self.makeMainMenu()
+        store.$language
+            .sink { lang in NSApp.mainMenu = Self.makeMainMenu(lang.strings) }
+            .store(in: &cancellables)
         if AppBundle.isBundled { UNUserNotificationCenter.current().delegate = self }
         Notifier.requestAuthorization()
 
@@ -77,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.isMovableByWindowBackground = false // taşıma PanelController'da
+        panel.isMovableByWindowBackground = false // PanelController handles moving
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
@@ -102,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         panelController.panel = panel
 
         if panel.setFrameUsingName(PanelController.frameName) {
-            // Kayıtlı konumu koru ama boyutu güncel tasarıma göre ayarla (sol üst köşe sabit).
+            // Keep the saved position but apply the current size (top-left corner fixed).
             let old = panel.frame
             panel.setFrame(NSRect(x: old.minX, y: old.maxY - size.height,
                                   width: size.width, height: size.height), display: false)
@@ -132,38 +134,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         detailsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    /// Menü çubuğu görünmese de ⌘C/⌘V/⌘W gibi kısayolların çalışması için gerekli.
-    private static func makeMainMenu() -> NSMenu {
+    /// The menu bar is hidden, but this keeps shortcuts like ⌘C/⌘V/⌘W working.
+    private static func makeMainMenu(_ t: Strings) -> NSMenu {
         let main = NSMenu()
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "GitStreak'ten çık",
+        appMenu.addItem(withTitle: t.quit,
                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
 
         let editItem = NSMenuItem()
-        let edit = NSMenu(title: "Düzen")
-        edit.addItem(withTitle: "Geri al", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Yinele", action: Selector(("redo:")), keyEquivalent: "Z")
+        let edit = NSMenu(title: t.menuEdit)
+        edit.addItem(withTitle: t.undo, action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: t.redo, action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Kes", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Kopyala", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Yapıştır", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Tümünü seç", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: t.cut, action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: t.copy, action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: t.paste, action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: t.selectAll, action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         main.addItem(editItem)
 
         let windowItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "Pencere")
-        windowMenu.addItem(withTitle: "Kapat", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let windowMenu = NSMenu(title: t.menuWindow)
+        windowMenu.addItem(withTitle: t.close, action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowItem.submenu = windowMenu
         main.addItem(windowItem)
         return main
     }
 
-    // Bildirime tıklanınca GitHub profilini aç.
+    // Clicking the notification opens the GitHub profile.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
@@ -180,21 +182,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// `GitStreak --snapshot out.png [--light] [--details]`:
-/// widget'ı (veya ayrıntı penceresini) gerçek veriyle PNG'ye çizer (önizleme/test için).
 enum RenderMode {
-    /// `--snapshot` ile PNG üretilirken true.
+    /// True while rendering a PNG with `--snapshot`.
     nonisolated(unsafe) static var isSnapshot = false
 }
 
+/// `GitStreak --snapshot out.png [--light] [--details] [--lang en|tr|de|es|zh] [--hover]`:
+/// renders the widget (or the details window) with real data to a PNG, for previews and tests.
 @MainActor
 enum Snapshot {
-    static func run(path: String, dark: Bool, details: Bool) {
+    static func run(path: String, dark: Bool, details: Bool, language: AppLanguage?, hover: Bool) {
         RenderMode.isSnapshot = true
         Task { @MainActor in
             let store = Store()
+            if let language { store.language = language }
             await store.refresh()
             store.prepareDetails()
+            if hover { store.hoveredDay = Day.add(-1, to: Day.today) }
             let bg = dark ? Color(white: 0.16) : Color(white: 0.96)
             let content: AnyView = details
                 ? AnyView(DetailsView().environmentObject(store)
@@ -209,10 +213,10 @@ enum Snapshot {
             renderer.scale = 2
             guard let cg = renderer.cgImage,
                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
-            else { print("render başarısız"); exit(1) }
+            else { print("render failed"); exit(1) }
             try? png.write(to: URL(fileURLWithPath: path))
-            if let err = store.errorMessage { print("uyarı: \(err)") }
-            print("✓ \(path)  seri=\(store.stats.current) en_uzun=\(store.stats.longest) bugün=\(store.stats.todayCount)")
+            if let err = store.errorMessage { print("warning: \(err)") }
+            print("✓ \(path)  streak=\(store.stats.current) longest=\(store.stats.longest) today=\(store.stats.todayCount)")
             exit(0)
         }
     }

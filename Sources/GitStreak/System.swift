@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 import UserNotifications
 
-/// Uygulama .app paketi olarak çalışıyorsa (bundle id varsa) sistem servisleri kullanılabilir.
+/// System services (notifications, login items) need the app to run as a .app bundle.
 enum AppBundle {
     static var isBundled: Bool { Bundle.main.bundleIdentifier != nil }
 }
@@ -15,7 +15,7 @@ enum Notifier {
 
     static func send(title: String, body: String) {
         guard AppBundle.isBundled else {
-            // Paketlenmemiş geliştirme çalıştırmasında AppleScript bildirimi.
+            // Unbundled dev run: fall back to an AppleScript notification.
             let esc = { (s: String) in s.replacingOccurrences(of: "\"", with: "\\\"") }
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -38,13 +38,13 @@ enum LoginItem {
     }
 
     static var statusDescription: String {
-        guard AppBundle.isBundled else { return "paketlenmemiş (yalnızca .app içinden çalışır)" }
+        guard AppBundle.isBundled else { return "unbundled (only works from inside the .app)" }
         switch SMAppService.mainApp.status {
-        case .enabled: return "açık"
-        case .notRegistered: return "kapalı"
-        case .requiresApproval: return "onay bekliyor (Sistem Ayarları > Genel > Giriş Öğeleri)"
-        case .notFound: return "bulunamadı"
-        @unknown default: return "bilinmiyor"
+        case .enabled: return "enabled"
+        case .notRegistered: return "disabled"
+        case .requiresApproval: return "requires approval (System Settings > General > Login Items)"
+        case .notFound: return "not found"
+        @unknown default: return "unknown"
         }
     }
 
@@ -54,7 +54,7 @@ enum LoginItem {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
         } catch {
-            NSLog("GitStreak: giriş öğesi ayarlanamadı: \(error)")
+            NSLog("GitStreak: couldn't update login item: \(error)")
         }
     }
 }

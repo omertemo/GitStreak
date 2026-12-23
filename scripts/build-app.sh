@@ -1,5 +1,5 @@
 #!/bin/bash
-# GitStreak.app paketini derler: build/GitStreak.app
+# Builds the app bundle: build/GitStreak.app
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

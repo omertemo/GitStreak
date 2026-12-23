@@ -1,50 +1,74 @@
 # GitStreak
 
-GitHub katkı serisini (streak) masaüstünde gösteren SwiftUI paneli.
+A small macOS desktop widget that keeps your GitHub contribution streak in sight.
 
 <p align="center">
-  <img src="docs/widget.png" alt="GitStreak masaüstü widget'ı" width="370">
+  <img src="docs/widget.png" alt="GitStreak desktop widget" width="370">
 </p>
 
-- macOS orta boy widget boyutunda (344×163 pt): seri sayacı, bugünün durumu, son 20 haftanın katkı ızgarası
-- Bir günün üzerine gelince o günün katkı sayısı durum etiketinde görünür
-- **Widget'a tıklayınca** ayrıntı penceresi açılır: izlenecek GitHub kullanıcı adı (boş = gh oturumu),
-  tüm istatistikler (mevcut/en uzun seri, bu hafta/ay/yıl, son 20 hafta, tüm zamanlar, en iyi gün, en aktif gün) ve ayarlar
-- Seçilen saatte bugün katkı yoksa "seri tehlikede" bildirimi (varsayılan 20:00)
-- Sağ tık menüsü: Ayrıntılar, Yenile, profili aç, her zaman üstte, hatırlatma saati, girişte başlat, çık
-- Sürükleyerek taşınır ve konumu hatırlanır; veri 15 dakikada bir yenilenir, son durum önbelleğe yazılır.
+## Features
 
-### Ayrıntı penceresi
+- Sized like a medium macOS widget (344×163 pt): current streak, today's status and a 20-week contribution grid
+- Hover over a day to see its contribution count
+- Click the widget to open the details window: switch the tracked GitHub user, see all statistics and change settings
+- Evening reminder if you haven't contributed yet today (20:00 by default)
+- Five languages: English (default), Türkçe, Deutsch, Español, 简体中文
+- Right-click menu: Details, Refresh, Open GitHub Profile, Always on Top, Streak Reminder, Launch at Login, Quit
+- Drag to move; the position is remembered. Data refreshes every 15 minutes and is cached for offline use.
 
-Widget'a tıklayınca açılır: izlenecek kullanıcıyı değiştirme, tüm istatistikler ve ayarlar.
+### Details window
+
+Opens when you click the widget: tracked user, every statistic (current/longest streak, this week/month/year, last 20 weeks, all time, best day, most active weekday), language and other settings.
 
 <p align="center">
-  <img src="docs/details.png" alt="GitStreak ayrıntı penceresi" width="400">
+  <img src="docs/details.png" alt="GitStreak details window" width="400">
 </p>
 
-## Kurulum
+## Requirements
+
+- macOS 15 or later
+- Swift 6 toolchain (Xcode or just the Command Line Tools)
+- A GitHub token, most easily via the [GitHub CLI](https://cli.github.com) (`gh auth login`)
+
+## Install
 
 ```bash
-./scripts/build-app.sh        # build/GitStreak.app
-open build/GitStreak.app
-# kalıcı kurulum + girişte başlat:
+./scripts/build-app.sh                       # builds build/GitStreak.app
 ditto build/GitStreak.app /Applications/GitStreak.app
-/Applications/GitStreak.app/Contents/MacOS/GitStreak --enable-login-item   # kapatmak: --disable-login-item
+/Applications/GitStreak.app/Contents/MacOS/GitStreak --enable-login-item   # optional; undo with --disable-login-item
 open /Applications/GitStreak.app
 ```
 
-Güncelleme: uygulamayı sağ tık menüsünden kapat, `./scripts/build-app.sh` çalıştır ve `ditto` ile yeniden kopyala.
+To update, quit GitStreak from its right-click menu, run `./scripts/build-app.sh` and copy it again with `ditto`.
 
-Token sırası: `GITHUB_TOKEN` → `~/.config/gitstreak/token` → `gh auth token`.
-`gh auth login` yapılmışsa ek bir ayar gerekmez.
+## Authentication
 
-Önizleme (gerçek veriyle PNG): `.build/debug/GitStreak --snapshot out.png [--light] [--details]`
+GitStreak looks for a token in this order:
 
-## Derleme notları (Xcode'suz, yalnız Command Line Tools)
+1. `GITHUB_TOKEN` environment variable
+2. `~/.config/gitstreak/token`
+3. `gh auth token`
 
-- `swift build` varsayılan derleme sistemi bu ortamda "Unknown error parsing property list" hatası veriyor, bu yüzden `--build-system native` kullanılıyor.
-- SDK'daki SwiftUI `@State` makrosunun eklentisi CLT'de yok. View durumunu `@State` yerine `Store`'da (`@Published`) tutun.
+If you're signed in with `gh`, nothing else is needed. The token is only kept in memory and sent to `api.github.com`.
 
-## Lisans
+When you track another user, only the contributions shown on their public profile are counted.
 
-MIT, ayrıntılar için [LICENSE](LICENSE).
+## Development
+
+Render the widget or the details window to a PNG with real data:
+
+```bash
+swift build --build-system native
+.build/debug/GitStreak --snapshot out.png [--light] [--details] [--lang en|tr|de|es|zh] [--hover]
+```
+
+All UI strings live in `Sources/GitStreak/Localization.swift`. When you add a string, add it to every language.
+
+### Build notes (Command Line Tools without Xcode)
+
+- The default `swift build` system fails here with "Unknown error parsing property list", so the scripts use `--build-system native`.
+- The Command Line Tools don't ship the plugin for SwiftUI's `@State` macro. Keep view state in `Store` (`@Published`) instead of `@State`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
