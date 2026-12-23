@@ -88,6 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         effect.material = .popover
         effect.blendingMode = .behindWindow
         effect.state = .active
+        // The behind-window blur ignores layer.cornerRadius and stays rectangular, leaving faint
+        // square corners on the desktop. maskImage clips the blur itself; the layer mask still
+        // clips the SwiftUI content.
+        effect.maskImage = Self.roundedMask(radius: WidgetView.cornerRadius)
         effect.wantsLayer = true
         effect.layer?.cornerRadius = WidgetView.cornerRadius
         effect.layer?.cornerCurve = .continuous
@@ -114,6 +118,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         panel.orderFrontRegardless()
         panel.invalidateShadow()
+    }
+
+    /// Stretchable rounded-rect mask for NSVisualEffectView.maskImage.
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
     }
 
     private func showDetails() {
