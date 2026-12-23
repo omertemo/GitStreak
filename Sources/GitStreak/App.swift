@@ -120,15 +120,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         panel.invalidateShadow()
     }
 
-    /// Stretchable rounded-rect mask for NSVisualEffectView.maskImage.
+    /// Stretchable rounded-rect mask for NSVisualEffectView.maskImage. Uses the same continuous
+    /// corner curve as the layer mask and the snapshot renderer, so all outlines coincide.
     private static func roundedMask(radius: CGFloat) -> NSImage {
-        let edge = radius * 2 + 1
+        // A continuous corner runs ~1.53×radius along each edge, so the caps must cover that.
+        let inset = (radius * 1.6).rounded(.up)
+        let edge = inset * 2 + 1
         let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let path = RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect)
+            ctx.addPath(path.cgPath)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillPath()
             return true
         }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.capInsets = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
         image.resizingMode = .stretch
         return image
     }
