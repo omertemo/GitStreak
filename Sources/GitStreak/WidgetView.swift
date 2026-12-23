@@ -1,0 +1,239 @@
+import SwiftUI
+
+enum Theme {
+    static let accent = Color(red: 0.25, green: 0.82, blue: 0.49)
+    static let flame = LinearGradient(
+        colors: [Color(red: 1.0, green: 0.78, blue: 0.25), Color(red: 1.0, green: 0.42, blue: 0.16),
+                 Color(red: 0.93, green: 0.22, blue: 0.20)],
+        startPoint: .top, endPoint: .bottom)
+    static let warning = Color(red: 1.0, green: 0.58, blue: 0.18)
+
+    static func cell(level: Int) -> Color {
+        switch level {
+        case 0: return Color.primary.opacity(0.08)
+        case 1: return accent.opacity(0.32)
+        case 2: return accent.opacity(0.55)
+        case 3: return accent.opacity(0.78)
+        default: return accent
+        }
+    }
+
+    static func flameStyle(active: Bool) -> AnyShapeStyle {
+        active ? AnyShapeStyle(flame) : AnyShapeStyle(.tertiary)
+    }
+}
+
+struct WidgetView: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var panel: PanelController
+
+    /// macOS orta boy widget'ı (ör. Takvim) ile aynı boyut.
+    static let size = CGSize(width: 344, height: 163)
+    static let cornerRadius: CGFloat = 24
+
+    private static let cellSize: CGFloat = 11
+    private static let cellGap: CGFloat = 3
+    private static let labelWidth: CGFloat = 20
+    private static let labelGap: CGFloat = 6
+    private static let minPadding: CGFloat = 16
+    private static let headerHeight: CGFloat = 28
+    private static let headerGap: CGFloat = 10
+
+    /// Genişliğe sığan kadar hafta gösterilir.
+    static let weeksShown: Int = {
+        let available = size.width - minPadding * 2 - labelWidth - labelGap
+        return Int((available + cellGap) / (cellSize + cellGap))
+    }()
+
+    private static let gridWidth: CGFloat = {
+        let n = CGFloat(weeksShown)
+        return n * cellSize + (n - 1) * cellGap
+    }()
+    private static let gridHeight: CGFloat = 7 * cellSize + 6 * cellGap
+    /// Artan boşluk kenarlara eşit dağıtılır, ızgara tam ortalanır.
+    private static let hPadding = (size.width - labelWidth - labelGap - gridWidth) / 2
+    private static let vPadding = (size.height - headerHeight - headerGap - gridHeight) / 2
+
+    private var weeks: Int { Self.weeksShown }
+    private var cell: CGFloat { Self.cellSize }
+    private var gap: CGFloat { Self.cellGap }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Self.headerGap) {
+            header.frame(height: Self.headerHeight)
+            grid
+        }
+        .padding(.horizontal, Self.hPadding)
+        .padding(.vertical, Self.vPadding)
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .onChanged { _ in panel.dragChanged() }
+                .onEnded { _ in panel.dragEnded() }
+        )
+        .onTapGesture { panel.showDetails() }
+        .contextMenu { menu }
+        .animation(.snappy, value: store.stats)
+    }
+
+    // MARK: Başlık
+
+    private var header: some View {
+        let s = store.stats
+        return HStack(alignment: .center, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Theme.flameStyle(active: s.current > 0))
+                    .symbolEffect(.pulse, isActive: s.todayPending)
+                Text(store.hasData ? "\(s.current)" : "–")
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text("günlük seri")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            statusPill
+            refreshButton
+        }
+    }
+
+    private var statusPill: some View {
+        let s = store.stats
+        let (icon, text, color): (String?, String, Color) = {
+            if let h = store.hoveredDay {
+                return (nil, "\(Day.label(h)) · \(store.days[Day.key(h)]?.count ?? 0) katkı", .primary)
+            } else if !store.hasData {
+                if store.errorMessage != nil, !store.isLoading {
+                    return ("exclamationmark.icloud.fill", "Bağlantı hatası", Theme.warning)
+                }
+                return (nil, "Yükleniyor…", .secondary)
+            } else if s.todayCount > 0 {
+                return ("checkmark.circle.fill", "Bugün \(s.todayCount) katkı", Theme.accent)
+            } else if s.todayPending {
+                return ("exclamationmark.triangle.fill", "Seriyi koru!", Theme.warning)
+            } else {
+                return ("moon.zzz.fill", "Bugün henüz yok", .secondary)
+            }
+        }()
+        return HStack(spacing: 4) {
+            if let icon { Image(systemName: icon) }
+            Text(text).monospacedDigit()
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(store.hoveredDay == nil ? 0.15 : 0.08), in: Capsule())
+        .help(store.errorMessage ?? "")
+    }
+
+    private var refreshButton: some View {
+        Button {
+            Task { await store.refresh() }
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 10, weight: .bold))
+                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: store.isLoading)
+                .foregroundStyle(.secondary)
+                .frame(width: 22, height: 22)
+                .background(Color.primary.opacity(0.08), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(store.isLoading)
+        .help(store.lastUpdatedText.map { "Yenile · son güncelleme \($0)" } ?? "Yenile")
+    }
+
+    // MARK: Izgara
+
+    private var gridStart: Date {
+        Day.add(-(weeks - 1) * 7, to: Day.startOfWeek(Day.today))
+    }
+
+    private func date(col: Int, row: Int) -> Date? {
+        let d = Day.add(col * 7 + row, to: gridStart)
+        return d > Day.today ? nil : d
+    }
+
+    private var grid: some View {
+        let todayKey = Day.key(Day.today)
+        let labels = ["Pzt", "", "Çar", "", "Cum", "", "Paz"]
+        return HStack(alignment: .top, spacing: Self.labelGap) {
+            VStack(alignment: .trailing, spacing: gap) {
+                ForEach(0..<7, id: \.self) { r in
+                    Text(labels[r])
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: Self.labelWidth, height: cell, alignment: .trailing)
+                }
+            }
+            HStack(spacing: gap) {
+                ForEach(0..<weeks, id: \.self) { c in
+                    VStack(spacing: gap) {
+                        ForEach(0..<7, id: \.self) { r in
+                            cellView(date(col: c, row: r), todayKey: todayKey)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cellView(_ date: Date?, todayKey: String) -> some View {
+        if let date {
+            let key = Day.key(date)
+            let shape = RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+            shape
+                .fill(Theme.cell(level: store.days[key]?.level ?? 0))
+                .frame(width: cell, height: cell)
+                .overlay {
+                    if key == todayKey {
+                        shape.strokeBorder(Color.primary.opacity(0.75), lineWidth: 1.5)
+                    } else if store.hoveredDay == date {
+                        shape.strokeBorder(Color.primary.opacity(0.45), lineWidth: 1)
+                    }
+                }
+                .onHover { inside in
+                    if inside { store.hoveredDay = date }
+                    else if store.hoveredDay == date { store.hoveredDay = nil }
+                }
+        } else {
+            Color.clear.frame(width: cell, height: cell)
+        }
+    }
+
+    // MARK: Sağ tık menüsü
+
+    @ViewBuilder
+    private var menu: some View {
+        Button("Ayrıntılar…") { panel.showDetails() }
+        Button("Yenile") { Task { await store.refresh() } }
+        Button("GitHub profilini aç") { store.openProfile() }
+        Divider()
+        Toggle("Her zaman üstte", isOn: $store.alwaysOnTop)
+        Picker("Seri hatırlatması", selection: $store.reminderHour) {
+            ReminderOptions()
+        }
+        .pickerStyle(.menu)
+        if AppBundle.isBundled {
+            Toggle("Girişte başlat", isOn: $store.launchAtLogin)
+        }
+        Divider()
+        Button("GitStreak'ten çık") { NSApp.terminate(nil) }
+    }
+}
+
+/// Hatırlatma saati seçenekleri (menü ve ayrıntı penceresinde ortak).
+struct ReminderOptions: View {
+    var body: some View {
+        Text("Kapalı").tag(0)
+        ForEach(17...23, id: \.self) { h in
+            Text(String(format: "%02d:00", h)).tag(h)
+        }
+    }
+}
