@@ -3,7 +3,7 @@
 A small macOS desktop widget that keeps your GitHub contribution streak in sight.
 
 <p align="center">
-  <img src="docs/widget.png" alt="GitStreak desktop widget" width="370">
+  <img src="docs/widget.png" alt="GitStreak desktop widget" width="368">
 </p>
 
 ## Features
