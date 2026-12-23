@@ -33,3 +33,7 @@ Token sırası: `GITHUB_TOKEN` → `~/.config/gitstreak/token` → `gh auth toke
 
 - `swift build` varsayılan derleme sistemi bu ortamda "Unknown error parsing property list" hatası veriyor, bu yüzden `--build-system native` kullanılıyor.
 - SDK'daki SwiftUI `@State` makrosunun eklentisi CLT'de yok. View durumunu `@State` yerine `Store`'da (`@Published`) tutun.
+
+## Lisans
+
+MIT, ayrıntılar için [LICENSE](LICENSE).
