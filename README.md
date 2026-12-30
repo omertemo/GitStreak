@@ -6,6 +6,8 @@ A small macOS desktop widget that keeps your GitHub contribution streak in sight
   <img src="docs/widget.png" alt="GitStreak desktop widget" width="368">
 </p>
 
+There is also an [Android version](#android) with a home screen widget.
+
 ## Features
 
 - Sized like a medium macOS widget (344×163 pt): current streak, today's status and a 20-week contribution grid
@@ -62,12 +64,58 @@ swift build --build-system native
 .build/debug/GitStreak --snapshot out.png [--light] [--details] [--lang en|tr|de|es|zh] [--hover]
 ```
 
-All UI strings live in `Sources/GitStreak/Localization.swift`. When you add a string, add it to every language.
+All UI strings live in `Sources/GitStreak/Localization.swift` (Android: `Localization.kt`). When you add a string, add it to every language.
 
 ### Build notes (Command Line Tools without Xcode)
 
 - The default `swift build` system fails here with "Unknown error parsing property list", so the scripts use `--build-system native`.
 - The Command Line Tools don't ship the plugin for SwiftUI's `@State` macro. Keep view state in `Store` (`@Published`) instead of `@State`.
+
+## Android
+
+The Android app in [`android/`](android) has the same statistics, reminder and languages, plus a resizable home screen widget. It needs Android 8.0 or later.
+
+<p align="center">
+  <img src="docs/android-widget.png" alt="GitStreak Android widget" width="300">
+  &nbsp;&nbsp;
+  <img src="docs/android-details.png" alt="GitStreak Android app" width="260">
+</p>
+
+<p align="center"><sub>Shown with sample data.</sub></p>
+
+There is no `gh` on a phone, so the app asks for a GitHub token on first launch. A [classic token](https://github.com/settings/tokens/new?scopes=read:user&description=GitStreak) with only the `read:user` scope is enough. It is stored encrypted with a key from the Android Keystore and only sent to `api.github.com`.
+
+Data refreshes about every 30 minutes. Android may delay that, and the reminder, to save battery.
+
+### Build and install
+
+You need JDK 17 or later and the Android SDK (platform 36), with `ANDROID_HOME` set.
+
+```bash
+cd android
+./gradlew installDebug          # build and install on a connected device
+./gradlew testDebugUnitTest     # unit tests
+./gradlew connectedDebugAndroidTest   # tests that need a device; uninstalls the app afterwards
+```
+
+### Release build
+
+Create a keystore once and keep it safe: updates must be signed with the same key.
+
+```bash
+keytool -genkeypair -v -keystore release.jks -alias gitstreak -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then create `android/keystore.properties` (both files are ignored by git):
+
+```properties
+storeFile=release.jks
+storePassword=…
+keyAlias=gitstreak
+keyPassword=…
+```
+
+`./gradlew assembleRelease` builds a signed APK, `./gradlew bundleRelease` an app bundle for Google Play. Without `keystore.properties`, the output is unsigned.
 
 ## License
 

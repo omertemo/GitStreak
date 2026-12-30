@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg">#EB26262C</color>
+    <color name="text_primary">#EBFFFFFF</color>
+    <color name="text_secondary">#99FFFFFF</color>
+    <color name="chip_neutral">#1FFFFFFF</color>
+    <color name="status_ok">#5CDB8F</color>
+    <color name="status_warning">#FF942E</color>
+    <color name="window_bg">#1C1C1F</color>
+</resources>

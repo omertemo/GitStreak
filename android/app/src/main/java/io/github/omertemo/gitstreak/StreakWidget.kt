@@ -1,0 +1,144 @@
+package io.github.omertemo.gitstreak
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.widget.RemoteViews
+import java.time.LocalDate
+import kotlin.math.ceil
+
+/**
+ * The home screen widget. It only draws what [Store] already has; [SyncWorker] fetches.
+ * Don't enqueue work from onUpdate: WorkManager itself can trigger onUpdate, which would loop.
+ */
+class StreakWidget : AppWidgetProvider() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_REFRESH) SyncWorker.syncNow(context) else super.onReceive(context, intent)
+    }
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = update(context, manager, ids)
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        update(context, manager, intArrayOf(id))
+
+    companion object {
+        private const val ACTION_REFRESH = "io.github.omertemo.gitstreak.REFRESH"
+
+        fun component(context: Context) = ComponentName(context, StreakWidget::class.java)
+
+        fun updateAll(context: Context) {
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            update(context, manager, manager.getAppWidgetIds(component(context)))
+        }
+
+        private fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
+            if (ids.isEmpty()) return
+            val store = context.app.store
+            store.recompute()
+            val state = store.state.value
+            for (id in ids) {
+                val options = manager.getAppWidgetOptions(id)
+                fun size(key: String, default: Int) = options.getInt(key).takeIf { it > 0 } ?: default
+                val portrait = render(
+                    context, state,
+                    size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320),
+                    size(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160),
+                )
+                val landscape = render(
+                    context, state,
+                    size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 320),
+                    size(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110),
+                )
+                manager.updateAppWidget(id, RemoteViews(landscape, portrait))
+            }
+        }
+
+        private fun render(context: Context, state: AppState, widthDp: Int, heightDp: Int): RemoteViews {
+            val t = state.strings
+            val stats = state.stats
+            val views = RemoteViews(context.packageName, R.layout.widget)
+
+            views.setImageViewResource(
+                R.id.flame, if (stats.current > 0) R.drawable.ic_flame else R.drawable.ic_flame_inactive,
+            )
+            views.setTextViewText(R.id.streak, if (state.hasData) stats.current.toString() else "–")
+            views.setTextViewText(R.id.streak_label, t.dayStreak)
+            // INVISIBLE keeps the space, so the status stays on the right.
+            views.setViewVisibility(R.id.streak_label, if (widthDp < 250) View.INVISIBLE else View.VISIBLE)
+
+            val (status, color) = when {
+                !state.hasToken -> t.addToken to R.color.status_warning
+                !state.hasData && state.error != null && !state.isLoading -> t.connectionError to R.color.status_warning
+                !state.hasData -> t.loading to R.color.text_secondary
+                stats.todayCount > 0 -> t.todayCount(stats.todayCount) to R.color.status_ok
+                stats.todayPending -> t.keepStreak to R.color.status_warning
+                else -> t.noneToday to R.color.text_secondary
+            }
+            views.setTextViewText(R.id.status, status)
+            setTextColor(context, views, R.id.status, color)
+
+            views.setViewVisibility(R.id.refresh, if (state.isLoading) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.progress, if (state.isLoading) View.VISIBLE else View.GONE)
+            views.setContentDescription(R.id.refresh, t.refresh)
+
+            // Widget size minus the paddings, header and gap in widget.xml.
+            setGrid(context, views, state, widthDp - 28f, heightDp - 64f)
+
+            val refresh = Intent(context, StreakWidget::class.java).setAction(ACTION_REFRESH)
+            views.setOnClickPendingIntent(
+                R.id.refresh, PendingIntent.getBroadcast(context, 0, refresh, PendingIntent.FLAG_IMMUTABLE),
+            )
+            views.setOnClickPendingIntent(
+                android.R.id.background,
+                PendingIntent.getActivity(
+                    context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            return views
+        }
+
+        // From Android 12 on, the launcher can switch between light and dark by itself.
+        // Older versions get the theme that is active now.
+
+        private fun setTextColor(context: Context, views: RemoteViews, id: Int, color: Int) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setColor(id, "setTextColor", color)
+            } else {
+                views.setTextColor(id, context.getColor(color))
+            }
+        }
+
+        private fun setGrid(context: Context, views: RemoteViews, state: AppState, widthDp: Float, heightDp: Float) {
+            val density = context.resources.displayMetrics.density
+            val geometry = GridGeometry.fit(widthDp * density, heightDp * density, density)
+            val formats = Formats(state.language)
+            fun bitmap(dark: Boolean): Bitmap {
+                val bitmap = Bitmap.createBitmap(
+                    ceil(geometry.width).toInt(), ceil(geometry.height).toInt(), Bitmap.Config.ARGB_8888,
+                )
+                GridPainter(geometry, density, dark).draw(Canvas(bitmap), state.days, LocalDate.now(), formats)
+                return bitmap
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setIcon(
+                    R.id.grid, "setImageIcon",
+                    Icon.createWithBitmap(bitmap(dark = false)), Icon.createWithBitmap(bitmap(dark = true)),
+                )
+            } else {
+                val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                views.setImageViewBitmap(R.id.grid, bitmap(dark = night == Configuration.UI_MODE_NIGHT_YES))
+            }
+        }
+    }
+}

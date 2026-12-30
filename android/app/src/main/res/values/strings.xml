@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- In-app text lives in Localization.kt; only what the system itself shows is here. -->
+    <string name="app_name" translatable="false">GitStreak</string>
+    <string name="widget_description">Your GitHub contribution streak at a glance</string>
+</resources>
