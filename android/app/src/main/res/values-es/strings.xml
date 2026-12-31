@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_description">Tu racha de contribuciones de GitHub de un vistazo</string>
+    <string name="widget_one_row">GitStreak (1 fila)</string>
+    <string name="widget_two_rows">GitStreak (2 filas)</string>
 </resources>

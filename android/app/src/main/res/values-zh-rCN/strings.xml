@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_description">一眼查看你的 GitHub 连续贡献</string>
+    <string name="widget_one_row">GitStreak (1 行)</string>
+    <string name="widget_two_rows">GitStreak (2 行)</string>
 </resources>

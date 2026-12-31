@@ -73,10 +73,10 @@ All UI strings live in `Sources/GitStreak/Localization.swift` (Android: `Localiz
 
 ## Android
 
-The Android app in [`android/`](android) has the same statistics, reminder and languages, plus a home screen widget that can be one or two rows high. It needs Android 8.0 or later.
+The Android app in [`android/`](android) has the same statistics, reminder and languages, plus two home screen widgets, one and two rows high. It needs Android 8.0 or later.
 
 <p align="center">
-  <img src="docs/android-widget.png" alt="GitStreak Android widget in two rows and in one row" width="400">
+  <img src="docs/android-widget.png" alt="GitStreak Android widgets with two rows and with one row" width="400">
   &nbsp;&nbsp;
   <img src="docs/android-details.png" alt="GitStreak Android app" width="260">
 </p>
