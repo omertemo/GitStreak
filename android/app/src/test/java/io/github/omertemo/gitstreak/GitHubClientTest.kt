@@ -29,8 +29,15 @@ class GitHubClientTest {
         }
     }
 
-    private fun fetch(client: GitHubClient, user: String? = null, login: String? = null, years: Set<Int> = emptySet()) =
-        runBlocking { client.fetch("token", user, login, years, today) }
+    private fun fetch(client: GitHubClient, user: String? = null, login: String? = null, years: Set<Int> = emptySet(), cachedAt: LocalDate? = today) =
+        runBlocking { client.fetch("token", user, login, years, cachedAt, today) }
+
+    @Test fun yearsCachedBeforeTheyEndedAreFetchedAgain() {
+        val cached = setOf(2024, 2025, 2026)
+        assertEquals(setOf(2025, 2026), fetch(client, login = "octocat", years = cached).years)
+        val midYear = LocalDate.of(2024, 6, 15)
+        assertEquals(cached, fetch(client, login = "octocat", years = cached, cachedAt = midYear).years)
+    }
 
     @Test fun firstFetchLoadsEveryYear() {
         val r = fetch(client)

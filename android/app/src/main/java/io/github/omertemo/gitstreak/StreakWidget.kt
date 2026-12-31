@@ -80,8 +80,7 @@ class StreakWidget : AppWidgetProvider() {
             )
             views.setTextViewText(R.id.streak, if (state.hasData) stats.current.toString() else "–")
             views.setTextViewText(R.id.streak_label, t.dayStreak)
-            // INVISIBLE keeps the space, so the status stays on the right.
-            views.setViewVisibility(R.id.streak_label, if (widthDp < 250) View.INVISIBLE else View.VISIBLE)
+            views.setViewVisibility(R.id.streak_label, if (widthDp < 250) View.GONE else View.VISIBLE)
 
             val (status, color) = when {
                 !state.hasToken -> t.addToken to R.color.status_warning
@@ -97,14 +96,15 @@ class StreakWidget : AppWidgetProvider() {
 
             views.setViewVisibility(R.id.refresh, if (state.isLoading) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.progress, if (state.isLoading) View.VISIBLE else View.GONE)
-            views.setContentDescription(R.id.refresh, t.refresh)
+            views.setContentDescription(R.id.refresh_button, t.refresh)
 
             // Widget size minus the paddings, header and gap in widget.xml.
             setGrid(context, views, state, widthDp - 28f, heightDp - 64f)
 
             val refresh = Intent(context, StreakWidget::class.java).setAction(ACTION_REFRESH)
+            // Clickable while loading too: if the process is killed during a sync, the spinner stays on screen.
             views.setOnClickPendingIntent(
-                R.id.refresh, PendingIntent.getBroadcast(context, 0, refresh, PendingIntent.FLAG_IMMUTABLE),
+                R.id.refresh_button, PendingIntent.getBroadcast(context, 0, refresh, PendingIntent.FLAG_IMMUTABLE),
             )
             views.setOnClickPendingIntent(
                 android.R.id.background,

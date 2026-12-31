@@ -1,6 +1,7 @@
 package io.github.omertemo.gitstreak
 
 import android.content.Context
+import android.util.Log
 import androidx.core.content.edit
 import android.util.AtomicFile
 import kotlinx.coroutines.CancellationException
@@ -15,10 +16,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 data class AppState(
     val hasToken: Boolean = false,
@@ -125,10 +128,16 @@ class Store(private val context: Context) {
                     // A new token may see more (private contributions), so it starts from scratch.
                     cachedLogin = if (newToken == null) old.login else null,
                     cachedYears = old.fetchedYears,
+                    cachedAt = old.lastUpdated?.atZone(ZoneId.systemDefault())?.toLocalDate(),
                 )
                 if (newToken != null) vault.save(newToken)
+                val viewerLogin = when {
+                    username.isEmpty() -> result.login
+                    newToken != null -> null // The new token may belong to another account.
+                    else -> old.viewerLogin
+                }
                 prefs.edit {
-                    if (username.isEmpty()) putString(VIEWER_LOGIN, result.login)
+                    putString(VIEWER_LOGIN, viewerLogin)
                     if (newUsername != null) putString(USERNAME, newUsername).remove(LAST_REMINDER_DAY)
                 }
                 _state.update {
@@ -136,7 +145,7 @@ class Store(private val context: Context) {
                     it.copy(
                         hasToken = true,
                         username = username,
-                        viewerLogin = if (username.isEmpty()) result.login else it.viewerLogin,
+                        viewerLogin = viewerLogin,
                         login = result.login,
                         fetchedYears = if (result.replaceAll) result.years else it.fetchedYears + result.years,
                         days = days,
@@ -145,7 +154,7 @@ class Store(private val context: Context) {
                         error = null,
                     )
                 }
-                saveCache(state.value)
+                saveCache(state.value, replaceAll = result.replaceAll)
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -235,7 +244,10 @@ class Store(private val context: Context) {
         base // No cache yet, or unreadable: the next refresh rebuilds it.
     }
 
-    private suspend fun saveCache(s: AppState) = withContext(Dispatchers.IO) {
+    /** A failure is only logged: the cache is an optimization, and the fetched data is already in use. */
+    private suspend fun saveCache(s: AppState, replaceAll: Boolean) = withContext(Dispatchers.IO) {
+        // Data of the previous account or token must not come back if writing fails.
+        if (replaceAll) cacheFile.delete()
         val days = JSONObject()
         s.days.forEach { (date, day) -> days.put(date.toString(), JSONArray(listOf(day.count, day.level))) }
         val json = JSONObject()
@@ -243,13 +255,17 @@ class Store(private val context: Context) {
             .put("years", JSONArray(s.fetchedYears))
             .put("days", days)
             .put("updated", s.lastUpdated?.toEpochMilli())
-        val stream = cacheFile.startWrite()
         try {
-            stream.write(json.toString().toByteArray())
-            cacheFile.finishWrite(stream)
-        } catch (e: java.io.IOException) {
-            cacheFile.failWrite(stream)
-            throw e
+            val stream = cacheFile.startWrite()
+            try {
+                stream.write(json.toString().toByteArray())
+                cacheFile.finishWrite(stream)
+            } catch (e: IOException) {
+                cacheFile.failWrite(stream)
+                throw e
+            }
+        } catch (e: IOException) {
+            Log.w("GitStreak", "Couldn't write the cache", e)
         }
     }
 
