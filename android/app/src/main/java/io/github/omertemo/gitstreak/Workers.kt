@@ -71,6 +71,8 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
 object Reminder {
     private const val CHANNEL = "streak-reminder"
     private const val WORK = "reminder"
+    private const val STREAK_NOTICE = 1
+    const val TOKEN_NOTICE = 2
 
     fun createChannel(context: Context, t: Strings) {
         val channel = NotificationChannel(CHANNEL, t.streakReminder, NotificationManager.IMPORTANCE_DEFAULT)
@@ -104,7 +106,7 @@ object Reminder {
         PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission") // canNotify covers the runtime permission.
-    fun notify(context: Context, title: String, body: String) {
+    fun notify(context: Context, title: String, body: String, id: Int = STREAK_NOTICE) {
         if (!canNotify(context)) return
         val open = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
@@ -117,6 +119,8 @@ object Reminder {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(context).notify(1, notification)
+        NotificationManagerCompat.from(context).notify(id, notification)
     }
+
+    fun cancelTokenNotice(context: Context) = NotificationManagerCompat.from(context).cancel(TOKEN_NOTICE)
 }

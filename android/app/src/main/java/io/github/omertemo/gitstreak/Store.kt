@@ -42,6 +42,11 @@ data class AppState(
     val error: Exception? = null,
 ) {
     val hasData get() = days.isNotEmpty()
+
+    /** The stored token is expired, revoked or unreadable, so syncing can't work until the user replaces it. */
+    val tokenRejected: Boolean
+        get() = hasToken && (error is GitHubException.NoToken || (error as? GitHubException.Http)?.code == 401)
+
     val strings get() = language.strings
 
     /** Total contributions in the last [weeks] weeks (including this week). */
@@ -107,7 +112,8 @@ class Store(private val context: Context) {
     suspend fun removeToken() {
         syncMutex.withLock {
             vault.clear()
-            prefs.edit { remove(USERNAME).remove(VIEWER_LOGIN).remove(LAST_REMINDER_DAY) }
+            prefs.edit { remove(USERNAME).remove(VIEWER_LOGIN).remove(LAST_REMINDER_DAY).remove(TOKEN_NOTIFIED) }
+            Reminder.cancelTokenNotice(context)
             withContext(Dispatchers.IO) { cacheFile.delete() }
             _state.update { AppState(language = it.language, reminderHour = it.reminderHour) }
         }
@@ -138,6 +144,7 @@ class Store(private val context: Context) {
                 }
                 prefs.edit {
                     putString(VIEWER_LOGIN, viewerLogin)
+                    remove(TOKEN_NOTIFIED)
                     if (newUsername != null) putString(USERNAME, newUsername).remove(LAST_REMINDER_DAY)
                 }
                 _state.update {
@@ -154,6 +161,7 @@ class Store(private val context: Context) {
                         error = null,
                     )
                 }
+                Reminder.cancelTokenNotice(context)
                 saveCache(state.value, replaceAll = result.replaceAll)
                 null
             } catch (e: CancellationException) {
@@ -196,6 +204,7 @@ class Store(private val context: Context) {
 
     /**
      * Sends at most one reminder a day, after the reminder hour and only based on fresh data.
+     * If the token stopped working, says so once instead, because reminders can't work until it is replaced.
      * Returns false if today's reminder is due but couldn't be checked, so it has to be tried again.
      */
     suspend fun checkReminder(): Boolean = reminderMutex.withLock {
@@ -205,7 +214,10 @@ class Store(private val context: Context) {
         if (prefs.getString(LAST_REMINDER_DAY, null) == today.toString()) return@withLock true
 
         if (!isFresherThan(Duration.ofMinutes(5))) refresh()
-        if (!isFresherThan(Duration.ofMinutes(30))) return@withLock false
+        if (!isFresherThan(Duration.ofMinutes(30))) {
+            if (state.value.tokenRejected) notifyTokenRejected()
+            return@withLock state.value.tokenRejected // Trying again won't help.
+        }
 
         prefs.edit { putString(LAST_REMINDER_DAY, today.toString()) }
         recompute()
@@ -219,6 +231,13 @@ class Store(private val context: Context) {
             Reminder.notify(context, t.notifNoneTitle(who), t.notifNoneBody)
         }
         true
+    }
+
+    private fun notifyTokenRejected() {
+        if (prefs.getBoolean(TOKEN_NOTIFIED, false) || !Reminder.canNotify(context)) return
+        prefs.edit { putBoolean(TOKEN_NOTIFIED, true) }
+        val t = state.value.strings
+        Reminder.notify(context, t.notifTokenTitle, t.notifTokenBody, Reminder.TOKEN_NOTICE)
     }
 
     private fun isFresherThan(age: Duration): Boolean =
@@ -275,6 +294,7 @@ class Store(private val context: Context) {
         private const val LANGUAGE = "language"
         private const val REMINDER_HOUR = "reminderHour"
         private const val LAST_REMINDER_DAY = "lastReminderDay"
+        private const val TOKEN_NOTIFIED = "tokenNotified"
         private const val USERNAME = "username"
         private const val VIEWER_LOGIN = "viewerLogin"
         private const val ASKED_NOTIFICATIONS = "askedNotifications"
