@@ -30,8 +30,9 @@ data class FetchResult(
 class GitHubClient(private val post: suspend (query: String, token: String) -> String = ::postGraphQL) {
 
     /**
-     * Fetches the contribution calendar. Older years already in the cache are skipped;
-     * the current and previous year are always refreshed.
+     * Fetches the contribution calendar. The current and previous year are always refreshed.
+     * Older years are skipped if they were already over for a year at the last sync ([cachedAt]);
+     * otherwise the cache may hold only a part of them.
      * A null [user] fetches the token owner's (viewer's) calendar.
      */
     suspend fun fetch(
@@ -39,6 +40,7 @@ class GitHubClient(private val post: suspend (query: String, token: String) -> S
         user: String?,
         cachedLogin: String?,
         cachedYears: Set<Int>,
+        cachedAt: LocalDate?,
         today: LocalDate = LocalDate.now(),
     ): FetchResult {
         if (user != null && !USERNAME.matches(user)) throw GitHubException.InvalidUsername()
@@ -59,7 +61,10 @@ class GitHubClient(private val post: suspend (query: String, token: String) -> S
 
             val replaceAll = login != cachedLogin
             val needed = ((0 until years.length()).map(years::getInt) + today.year).toSortedSet()
-            if (!replaceAll) needed.removeAll { it in cachedYears && it < today.year - 1 }
+            if (!replaceAll && cachedAt != null) {
+                val firstOpenYear = minOf(cachedAt.year, today.year) - 1
+                needed.removeAll { it in cachedYears && it < firstOpenYear }
+            }
 
             // Always ask for whole years: "now" in UTC can still be yesterday in the user's time zone.
             val fields = needed.joinToString("\n") { y ->

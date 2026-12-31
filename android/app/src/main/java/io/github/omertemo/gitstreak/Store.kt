@@ -1,6 +1,7 @@
 package io.github.omertemo.gitstreak
 
 import android.content.Context
+import android.util.Log
 import androidx.core.content.edit
 import android.util.AtomicFile
 import kotlinx.coroutines.CancellationException
@@ -15,10 +16,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 data class AppState(
     val hasToken: Boolean = false,
@@ -46,6 +49,13 @@ data class AppState(
         val start = today.startOfWeek().minusWeeks(weeks - 1L)
         return days.entries.sumOf { (date, day) -> if (date in start..today) day.count else 0 }
     }
+
+    /**
+     * The time of the last successful sync if syncing has been failing since, or null if the data is usable.
+     * Short outages are tolerated, because the data is still close enough to the truth.
+     */
+    fun outdatedSince(now: Instant): Instant? =
+        lastUpdated?.takeIf { error != null && Duration.between(it, now) > Duration.ofHours(2) }
 }
 
 /** Single source of truth, shared by the app, the widget and the background workers. */
@@ -118,25 +128,33 @@ class Store(private val context: Context) {
                     // A new token may see more (private contributions), so it starts from scratch.
                     cachedLogin = if (newToken == null) old.login else null,
                     cachedYears = old.fetchedYears,
+                    cachedAt = old.lastUpdated?.atZone(ZoneId.systemDefault())?.toLocalDate(),
                 )
                 if (newToken != null) vault.save(newToken)
+                val viewerLogin = when {
+                    username.isEmpty() -> result.login
+                    newToken != null -> null // The new token may belong to another account.
+                    else -> old.viewerLogin
+                }
                 prefs.edit {
-                    if (username.isEmpty()) putString(VIEWER_LOGIN, result.login)
+                    putString(VIEWER_LOGIN, viewerLogin)
                     if (newUsername != null) putString(USERNAME, newUsername).remove(LAST_REMINDER_DAY)
                 }
                 _state.update {
+                    val days = if (result.replaceAll) result.days else it.days + result.days
                     it.copy(
                         hasToken = true,
                         username = username,
-                        viewerLogin = if (username.isEmpty()) result.login else it.viewerLogin,
+                        viewerLogin = viewerLogin,
                         login = result.login,
                         fetchedYears = if (result.replaceAll) result.years else it.fetchedYears + result.years,
-                        days = if (result.replaceAll) result.days else it.days + result.days,
+                        days = days,
                         lastUpdated = Instant.now(),
+                        stats = StreakStats.compute(days, LocalDate.now()),
                         error = null,
                     )
                 }
-                saveCache(state.value)
+                saveCache(state.value, replaceAll = result.replaceAll)
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -176,20 +194,23 @@ class Store(private val context: Context) {
     // endregion
     // region Reminder
 
-    /** Sends at most one reminder a day, after the reminder hour and only based on fresh data. */
-    suspend fun checkReminder() = reminderMutex.withLock {
+    /**
+     * Sends at most one reminder a day, after the reminder hour and only based on fresh data.
+     * Returns false if today's reminder is due but couldn't be checked, so it has to be tried again.
+     */
+    suspend fun checkReminder(): Boolean = reminderMutex.withLock {
         val hour = state.value.reminderHour
         val today = LocalDate.now()
-        if (hour == 0 || !state.value.hasToken || LocalTime.now().hour < hour) return@withLock
-        if (prefs.getString(LAST_REMINDER_DAY, null) == today.toString()) return@withLock
+        if (hour == 0 || !state.value.hasToken || LocalTime.now().hour < hour) return@withLock true
+        if (prefs.getString(LAST_REMINDER_DAY, null) == today.toString()) return@withLock true
 
         if (!isFresherThan(Duration.ofMinutes(5))) refresh()
-        if (!isFresherThan(Duration.ofMinutes(30))) return@withLock
+        if (!isFresherThan(Duration.ofMinutes(30))) return@withLock false
 
         prefs.edit { putString(LAST_REMINDER_DAY, today.toString()) }
         recompute()
         val s = state.value
-        if (s.stats.todayCount > 0) return@withLock
+        if (s.stats.todayCount > 0) return@withLock true
         val who = if (s.username.isEmpty()) "" else "@${s.login ?: s.username}: "
         val t = s.strings
         if (s.stats.current > 0) {
@@ -197,6 +218,7 @@ class Store(private val context: Context) {
         } else {
             Reminder.notify(context, t.notifNoneTitle(who), t.notifNoneBody)
         }
+        true
     }
 
     private fun isFresherThan(age: Duration): Boolean =
@@ -222,7 +244,10 @@ class Store(private val context: Context) {
         base // No cache yet, or unreadable: the next refresh rebuilds it.
     }
 
-    private suspend fun saveCache(s: AppState) = withContext(Dispatchers.IO) {
+    /** A failure is only logged: the cache is an optimization, and the fetched data is already in use. */
+    private suspend fun saveCache(s: AppState, replaceAll: Boolean) = withContext(Dispatchers.IO) {
+        // Data of the previous account or token must not come back if writing fails.
+        if (replaceAll) cacheFile.delete()
         val days = JSONObject()
         s.days.forEach { (date, day) -> days.put(date.toString(), JSONArray(listOf(day.count, day.level))) }
         val json = JSONObject()
@@ -230,13 +255,17 @@ class Store(private val context: Context) {
             .put("years", JSONArray(s.fetchedYears))
             .put("days", days)
             .put("updated", s.lastUpdated?.toEpochMilli())
-        val stream = cacheFile.startWrite()
         try {
-            stream.write(json.toString().toByteArray())
-            cacheFile.finishWrite(stream)
-        } catch (e: java.io.IOException) {
-            cacheFile.failWrite(stream)
-            throw e
+            val stream = cacheFile.startWrite()
+            try {
+                stream.write(json.toString().toByteArray())
+                cacheFile.finishWrite(stream)
+            } catch (e: IOException) {
+                cacheFile.failWrite(stream)
+                throw e
+            }
+        } catch (e: IOException) {
+            Log.w("GitStreak", "Couldn't write the cache", e)
         }
     }
 

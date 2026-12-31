@@ -91,6 +91,13 @@ class Strings(
         is IOException -> connectionError
         else -> error.localizedMessage ?: error.toString()
     }
+
+    /** Like [describe], but short enough for the widget. */
+    fun syncProblem(error: Exception?): String = when {
+        error is GitHubException.NoToken -> addToken
+        error is GitHubException.Http && error.code == 401 -> changeToken
+        else -> connectionError
+    }
 }
 
 private val stringsEn: Strings = run {
