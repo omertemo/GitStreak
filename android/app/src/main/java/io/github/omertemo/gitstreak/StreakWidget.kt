@@ -13,6 +13,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import androidx.annotation.VisibleForTesting
 import android.widget.RemoteViews
 import java.time.Instant
 import java.time.LocalDate
@@ -66,21 +67,26 @@ class StreakWidget : AppWidgetProvider() {
             }
         }
 
-        private fun render(context: Context, state: AppState, widthDp: Int, heightDp: Int): RemoteViews {
+        @VisibleForTesting
+        fun render(context: Context, state: AppState, widthDp: Int, heightDp: Int): RemoteViews {
             val t = state.strings
+            val narrow = widthDp < 250
+            val short = heightDp < 110 // One row on most launchers.
             // Without a working sync, missing days don't mean a broken streak: keep the last known one.
             val outdatedSince = state.outdatedSince(Instant.now())
             val stats = outdatedSince
                 ?.let { StreakStats.compute(state.days, it.atZone(ZoneId.systemDefault()).toLocalDate()) }
                 ?: state.stats
-            val views = RemoteViews(context.packageName, R.layout.widget)
+            val views = RemoteViews(context.packageName, if (short) R.layout.widget_short else R.layout.widget)
 
             views.setImageViewResource(
                 R.id.flame, if (stats.current > 0) R.drawable.ic_flame else R.drawable.ic_flame_inactive,
             )
             views.setTextViewText(R.id.streak, if (state.hasData) stats.current.toString() else "–")
-            views.setTextViewText(R.id.streak_label, t.dayStreak)
-            views.setViewVisibility(R.id.streak_label, if (widthDp < 250) View.GONE else View.VISIBLE)
+            if (!short) {
+                views.setTextViewText(R.id.streak_label, t.dayStreak)
+                views.setViewVisibility(R.id.streak_label, if (narrow) View.GONE else View.VISIBLE)
+            }
 
             val (status, color) = when {
                 !state.hasToken -> t.addToken to R.color.status_warning
@@ -94,18 +100,16 @@ class StreakWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.status, status)
             setTextColor(context, views, R.id.status, color)
 
-            views.setViewVisibility(R.id.refresh, if (state.isLoading) View.GONE else View.VISIBLE)
-            views.setViewVisibility(R.id.progress, if (state.isLoading) View.VISIBLE else View.GONE)
-            views.setContentDescription(R.id.refresh_button, t.refresh)
+            // Widget size minus everything around the grid in the layout.
+            if (!short) {
+                setGrid(context, views, state, widthDp - 28f, heightDp - 64f)
+            } else if (narrow) {
+                views.setViewVisibility(R.id.grid, View.GONE)
+            } else {
+                setGrid(context, views, state, widthDp - 136f, heightDp - 16f)
+            }
 
-            // Widget size minus the paddings, header and gap in widget.xml.
-            setGrid(context, views, state, widthDp - 28f, heightDp - 64f)
-
-            val refresh = Intent(context, StreakWidget::class.java).setAction(ACTION_REFRESH)
-            // Clickable while loading too: if the process is killed during a sync, the spinner stays on screen.
-            views.setOnClickPendingIntent(
-                R.id.refresh_button, PendingIntent.getBroadcast(context, 0, refresh, PendingIntent.FLAG_IMMUTABLE),
-            )
+            if (!short) setRefreshButton(context, views, state)
             views.setOnClickPendingIntent(
                 android.R.id.background,
                 PendingIntent.getActivity(
@@ -113,6 +117,17 @@ class StreakWidget : AppWidgetProvider() {
                 ),
             )
             return views
+        }
+
+        private fun setRefreshButton(context: Context, views: RemoteViews, state: AppState) {
+            views.setViewVisibility(R.id.refresh, if (state.isLoading) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.progress, if (state.isLoading) View.VISIBLE else View.GONE)
+            views.setContentDescription(R.id.refresh_button, state.strings.refresh)
+            val refresh = Intent(context, StreakWidget::class.java).setAction(ACTION_REFRESH)
+            // Clickable while loading too: if the process is killed during a sync, the spinner stays on screen.
+            views.setOnClickPendingIntent(
+                R.id.refresh_button, PendingIntent.getBroadcast(context, 0, refresh, PendingIntent.FLAG_IMMUTABLE),
+            )
         }
 
         // From Android 12 on, the launcher can switch between light and dark by itself.

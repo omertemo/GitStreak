@@ -87,13 +87,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:importantForAccessibility="no"
-                android:padding="5dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_refresh" />
 
             <ProgressBar
                 android:id="@+id/progress"
-                android:layout_width="16dp"
-                android:layout_height="16dp"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
                 android:layout_gravity="center"
                 android:indeterminate="true"
                 android:visibility="gone" />
