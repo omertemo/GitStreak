@@ -46,6 +46,13 @@ data class AppState(
         val start = today.startOfWeek().minusWeeks(weeks - 1L)
         return days.entries.sumOf { (date, day) -> if (date in start..today) day.count else 0 }
     }
+
+    /**
+     * The time of the last successful sync if syncing has been failing since, or null if the data is usable.
+     * Short outages are tolerated, because the data is still close enough to the truth.
+     */
+    fun outdatedSince(now: Instant): Instant? =
+        lastUpdated?.takeIf { error != null && Duration.between(it, now) > Duration.ofHours(2) }
 }
 
 /** Single source of truth, shared by the app, the widget and the background workers. */
@@ -125,14 +132,16 @@ class Store(private val context: Context) {
                     if (newUsername != null) putString(USERNAME, newUsername).remove(LAST_REMINDER_DAY)
                 }
                 _state.update {
+                    val days = if (result.replaceAll) result.days else it.days + result.days
                     it.copy(
                         hasToken = true,
                         username = username,
                         viewerLogin = if (username.isEmpty()) result.login else it.viewerLogin,
                         login = result.login,
                         fetchedYears = if (result.replaceAll) result.years else it.fetchedYears + result.years,
-                        days = if (result.replaceAll) result.days else it.days + result.days,
+                        days = days,
                         lastUpdated = Instant.now(),
+                        stats = StreakStats.compute(days, LocalDate.now()),
                         error = null,
                     )
                 }
@@ -176,20 +185,23 @@ class Store(private val context: Context) {
     // endregion
     // region Reminder
 
-    /** Sends at most one reminder a day, after the reminder hour and only based on fresh data. */
-    suspend fun checkReminder() = reminderMutex.withLock {
+    /**
+     * Sends at most one reminder a day, after the reminder hour and only based on fresh data.
+     * Returns false if today's reminder is due but couldn't be checked, so it has to be tried again.
+     */
+    suspend fun checkReminder(): Boolean = reminderMutex.withLock {
         val hour = state.value.reminderHour
         val today = LocalDate.now()
-        if (hour == 0 || !state.value.hasToken || LocalTime.now().hour < hour) return@withLock
-        if (prefs.getString(LAST_REMINDER_DAY, null) == today.toString()) return@withLock
+        if (hour == 0 || !state.value.hasToken || LocalTime.now().hour < hour) return@withLock true
+        if (prefs.getString(LAST_REMINDER_DAY, null) == today.toString()) return@withLock true
 
         if (!isFresherThan(Duration.ofMinutes(5))) refresh()
-        if (!isFresherThan(Duration.ofMinutes(30))) return@withLock
+        if (!isFresherThan(Duration.ofMinutes(30))) return@withLock false
 
         prefs.edit { putString(LAST_REMINDER_DAY, today.toString()) }
         recompute()
         val s = state.value
-        if (s.stats.todayCount > 0) return@withLock
+        if (s.stats.todayCount > 0) return@withLock true
         val who = if (s.username.isEmpty()) "" else "@${s.login ?: s.username}: "
         val t = s.strings
         if (s.stats.current > 0) {
@@ -197,6 +209,7 @@ class Store(private val context: Context) {
         } else {
             Reminder.notify(context, t.notifNoneTitle(who), t.notifNoneBody)
         }
+        true
     }
 
     private fun isFresherThan(age: Duration): Boolean =

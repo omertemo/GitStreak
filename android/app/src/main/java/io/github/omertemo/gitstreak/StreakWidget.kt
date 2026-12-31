@@ -14,7 +14,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.ceil
 
 /**
@@ -66,7 +68,11 @@ class StreakWidget : AppWidgetProvider() {
 
         private fun render(context: Context, state: AppState, widthDp: Int, heightDp: Int): RemoteViews {
             val t = state.strings
-            val stats = state.stats
+            // Without a working sync, missing days don't mean a broken streak: keep the last known one.
+            val outdatedSince = state.outdatedSince(Instant.now())
+            val stats = outdatedSince
+                ?.let { StreakStats.compute(state.days, it.atZone(ZoneId.systemDefault()).toLocalDate()) }
+                ?: state.stats
             val views = RemoteViews(context.packageName, R.layout.widget)
 
             views.setImageViewResource(
@@ -79,7 +85,8 @@ class StreakWidget : AppWidgetProvider() {
 
             val (status, color) = when {
                 !state.hasToken -> t.addToken to R.color.status_warning
-                !state.hasData && state.error != null && !state.isLoading -> t.connectionError to R.color.status_warning
+                outdatedSince != null || (!state.hasData && state.error != null && !state.isLoading) ->
+                    t.syncProblem(state.error) to R.color.status_warning
                 !state.hasData -> t.loading to R.color.text_secondary
                 stats.todayCount > 0 -> t.todayCount(stats.todayCount) to R.color.status_ok
                 stats.todayPending -> t.keepStreak to R.color.status_warning

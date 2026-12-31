@@ -32,9 +32,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val store = applicationContext.app.store
         store.refresh()
-        store.checkReminder()
+        val reminderDone = store.checkReminder()
         // Rescheduling on every run also corrects for clock and time zone changes.
-        Reminder.schedule(applicationContext, store.state.value.reminderHour)
+        Reminder.schedule(applicationContext, store.state.value.reminderHour, overdue = !reminderDone)
         return Result.success()
     }
 
@@ -62,8 +62,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 /** Runs once at the reminder hour; [SyncWorker] schedules the next one. */
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        applicationContext.app.store.checkReminder()
-        return Result.success()
+        if (applicationContext.app.store.checkReminder()) return Result.success()
+        // A few quick retries for a flaky connection; after that, SyncWorker takes over.
+        return if (runAttemptCount < 3) Result.retry() else Result.success()
     }
 }
 
@@ -76,15 +77,15 @@ object Reminder {
         NotificationManagerCompat.from(context).createNotificationChannel(channel)
     }
 
-    /** [hour] 0 turns the reminder off. */
-    fun schedule(context: Context, hour: Int) {
+    /** [hour] 0 turns the reminder off. An [overdue] reminder runs as soon as there is a connection. */
+    fun schedule(context: Context, hour: Int, overdue: Boolean = false) {
         val workManager = WorkManager.getInstance(context)
         if (hour == 0) {
             workManager.cancelUniqueWork(WORK)
             return
         }
         val request = OneTimeWorkRequestBuilder<ReminderWorker>()
-            .setInitialDelay(delayUntil(hour, ZonedDateTime.now()))
+            .setInitialDelay(if (overdue) Duration.ZERO else delayUntil(hour, ZonedDateTime.now()))
             .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
             .build()
         workManager.enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, request)

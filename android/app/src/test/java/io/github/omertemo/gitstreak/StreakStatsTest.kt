@@ -5,8 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.DayOfWeek
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -77,6 +79,22 @@ class StreakStatsTest {
         assertEquals(Duration.ofHours(2), Reminder.delayUntil(20, at(18)))
         assertEquals(Duration.ofHours(24), Reminder.delayUntil(20, at(20)))
         assertEquals(Duration.ofHours(21), Reminder.delayUntil(20, at(23)))
+    }
+
+    @Test fun dataIsOutdatedOnlyWhenSyncingKeepsFailing() {
+        val synced = Instant.parse("2026-12-30T10:00:00Z")
+        val failing = AppState(lastUpdated = synced, error = IOException())
+        assertNull(failing.outdatedSince(synced.plus(Duration.ofHours(1))))
+        assertEquals(synced, failing.outdatedSince(synced.plus(Duration.ofHours(3))))
+        assertNull(failing.copy(error = null).outdatedSince(synced.plus(Duration.ofHours(3))))
+        assertNull(AppState(error = IOException()).outdatedSince(synced))
+    }
+
+    @Test fun widgetNamesTheSyncProblem() {
+        val t = AppLanguage.EN.strings
+        assertEquals("Change token", t.syncProblem(GitHubException.Http(401)))
+        assertEquals("Connection error", t.syncProblem(GitHubException.Http(502)))
+        assertEquals("Connection error", t.syncProblem(IOException()))
     }
 
     @Test fun usernames() {
