@@ -90,6 +90,16 @@ class StreakStatsTest {
         assertNull(AppState(error = IOException()).outdatedSince(synced))
     }
 
+    @Test fun onlyARejectedTokenNeedsReplacing() {
+        val state = AppState(hasToken = true)
+        assertTrue(state.copy(error = GitHubException.Http(401)).tokenRejected)
+        assertTrue(state.copy(error = GitHubException.NoToken()).tokenRejected)
+        assertFalse(state.copy(error = GitHubException.Http(502)).tokenRejected)
+        assertFalse(state.copy(error = IOException()).tokenRejected)
+        assertFalse(state.tokenRejected)
+        assertFalse(AppState(error = GitHubException.NoToken()).tokenRejected)
+    }
+
     @Test fun widgetNamesTheSyncProblem() {
         val t = AppLanguage.EN.strings
         assertEquals("Change token", t.syncProblem(GitHubException.Http(401)))
