@@ -387,8 +387,13 @@ private fun SettingsSection(store: Store, state: AppState) {
         }
         val widgets = remember { AppWidgetManager.getInstance(context) }
         if (widgets?.isRequestPinAppWidgetSupported == true) {
-            OutlinedButton(onClick = { widgets.requestPinAppWidget(StreakWidget.component(context), null, null) }) {
-                Text(t.addWidget)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(t.addWidget, Modifier.weight(1f))
+                for (rows in 1..2) {
+                    OutlinedButton(onClick = {
+                        widgets.requestPinAppWidget(StreakWidget.component(context, rows), null, null)
+                    }) { Text(t.rows(rows)) }
+                }
             }
         }
     }

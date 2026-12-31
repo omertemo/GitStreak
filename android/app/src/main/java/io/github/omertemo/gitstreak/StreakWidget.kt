@@ -21,10 +21,10 @@ import java.time.ZoneId
 import kotlin.math.ceil
 
 /**
- * The home screen widget. It only draws what [Store] already has; [SyncWorker] fetches.
+ * The two-row home screen widget. It only draws what [Store] already has; [SyncWorker] fetches.
  * Don't enqueue work from onUpdate: WorkManager itself can trigger onUpdate, which would loop.
  */
-class StreakWidget : AppWidgetProvider() {
+open class StreakWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_REFRESH) SyncWorker.syncNow(context) else super.onReceive(context, intent)
@@ -38,11 +38,13 @@ class StreakWidget : AppWidgetProvider() {
     companion object {
         private const val ACTION_REFRESH = "io.github.omertemo.gitstreak.REFRESH"
 
-        fun component(context: Context) = ComponentName(context, StreakWidget::class.java)
+        /** The height can't be changed, so there is a separate widget for one and for two rows. */
+        fun component(context: Context, rows: Int) =
+            ComponentName(context, if (rows == 1) ShortStreakWidget::class.java else StreakWidget::class.java)
 
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
-            update(context, manager, manager.getAppWidgetIds(component(context)))
+            for (rows in 1..2) update(context, manager, manager.getAppWidgetIds(component(context, rows)))
         }
 
         private fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -51,27 +53,30 @@ class StreakWidget : AppWidgetProvider() {
             store.recompute()
             val state = store.state.value
             for (id in ids) {
+                val oneRow = manager.getAppWidgetInfo(id)?.provider == component(context, rows = 1)
                 val options = manager.getAppWidgetOptions(id)
                 fun size(key: String, default: Int) = options.getInt(key).takeIf { it > 0 } ?: default
                 val portrait = render(
                     context, state,
                     size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320),
-                    size(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160),
+                    size(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, if (oneRow) 80 else 160),
+                    oneRow,
                 )
                 val landscape = render(
                     context, state,
                     size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 320),
-                    size(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110),
+                    size(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, if (oneRow) 60 else 110),
+                    oneRow,
                 )
                 manager.updateAppWidget(id, RemoteViews(landscape, portrait))
             }
         }
 
         @VisibleForTesting
-        fun render(context: Context, state: AppState, widthDp: Int, heightDp: Int): RemoteViews {
+        fun render(context: Context, state: AppState, widthDp: Int, heightDp: Int, oneRow: Boolean = false): RemoteViews {
             val t = state.strings
             val narrow = widthDp < 250
-            val short = heightDp < 110 // One row on most launchers.
+            val short = oneRow || heightDp < 110 // Two rows can be that low too, e.g. in landscape.
             // Without a working sync, missing days don't mean a broken streak: keep the last known one.
             val outdatedSince = state.outdatedSince(Instant.now())
             val stats = outdatedSince
@@ -164,3 +169,6 @@ class StreakWidget : AppWidgetProvider() {
         }
     }
 }
+
+/** The one-row widget: the same data in a flatter layout. */
+class ShortStreakWidget : StreakWidget()

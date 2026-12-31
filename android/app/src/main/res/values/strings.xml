@@ -3,4 +3,6 @@
     <!-- In-app text lives in Localization.kt; only what the system itself shows is here. -->
     <string name="app_name" translatable="false">GitStreak</string>
     <string name="widget_description">Your GitHub contribution streak at a glance</string>
+    <string name="widget_one_row">GitStreak (1 row)</string>
+    <string name="widget_two_rows">GitStreak (2 rows)</string>
 </resources>

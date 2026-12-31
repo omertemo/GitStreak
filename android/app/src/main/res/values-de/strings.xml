@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_description">Deine GitHub-Beitragsserie auf einen Blick</string>
+    <string name="widget_one_row">GitStreak (1 Zeile)</string>
+    <string name="widget_two_rows">GitStreak (2 Zeilen)</string>
 </resources>
